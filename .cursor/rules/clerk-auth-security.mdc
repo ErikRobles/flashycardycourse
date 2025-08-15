@@ -1,0 +1,167 @@
+---
+alwaysApply: true
+description: Clerk authentication and data security guidelines
+---
+
+# Clerk Authentication & Data Security Rules
+
+This flashcard application uses Clerk for authentication. **CRITICAL**: Users must only access their own data - never allow access to data belonging to other users.
+
+## Core Security Principles
+
+### 1. User ID Verification
+- **ALWAYS** get the current user ID using `auth()` from `@clerk/nextjs/server`
+- **NEVER** trust user IDs from client-side or request parameters
+- **ALWAYS** filter database queries by the authenticated user's ID
+
+```typescript
+import { auth } from "@clerk/nextjs/server";
+
+export async function GET() {
+  const { userId } = await auth();
+  if (!userId) {
+    return new Response("Unauthorized", { status: 401 });
+  }
+  
+  // CORRECT: Filter by authenticated user ID
+  const userDecks = await db.select().from(decksTable).where(eq(decksTable.userId, userId));
+}
+```
+
+### 2. Database Schema Security
+Reference the current schema in [src/db/schema.ts](mdc:src/db/schema.ts):
+
+- `decksTable.userId` stores Clerk user IDs - this is the security boundary
+- `cardsTable` inherits security through its relationship to `decksTable`
+- **ALWAYS** verify deck ownership before accessing cards
+
+### 3. API Route Security Patterns
+
+#### Server Actions & API Routes
+```typescript
+// ALWAYS start with auth check
+const { userId } = await auth();
+if (!userId) {
+  throw new Error("Unauthorized");
+}
+
+// For deck operations - verify user owns the deck
+const deck = await db.select().from(decksTable)
+  .where(and(eq(decksTable.id, deckId), eq(decksTable.userId, userId)))
+  .limit(1);
+
+if (!deck.length) {
+  throw new Error("Deck not found or access denied");
+}
+```
+
+#### Card Operations Security
+```typescript
+// When accessing cards, verify through deck ownership
+const cardWithDeck = await db.select({
+  card: cardsTable,
+  deck: decksTable
+}).from(cardsTable)
+.innerJoin(decksTable, eq(cardsTable.deckId, decksTable.id))
+.where(and(
+  eq(cardsTable.id, cardId),
+  eq(decksTable.userId, userId) // Security check!
+));
+```
+
+### 4. Page Component Security
+
+#### Server Components
+```typescript
+import { auth } from "@clerk/nextjs/server";
+
+export default async function DeckPage({ params }: { params: { id: string } }) {
+  const { userId } = await auth();
+  if (!userId) redirect("/sign-in");
+  
+  // Verify deck ownership
+  const deck = await db.select().from(decksTable)
+    .where(and(eq(decksTable.id, parseInt(params.id)), eq(decksTable.userId, userId)));
+    
+  if (!deck.length) notFound();
+}
+```
+
+#### Client Components
+```typescript
+import { useUser } from "@clerk/nextjs";
+
+export default function ClientComponent() {
+  const { user, isLoaded } = useUser();
+  
+  if (!isLoaded) return <div>Loading...</div>;
+  if (!user) return <div>Please sign in</div>;
+  
+  // Now safe to make authenticated requests
+}
+```
+
+### 5. Middleware Configuration
+Current middleware in [src/middleware.ts](mdc:src/middleware.ts) provides basic protection. Ensure it covers all routes that need authentication.
+
+## Common Security Anti-Patterns to AVOID
+
+❌ **NEVER** do this:
+```typescript
+// BAD - trusting client-provided user ID
+const userDecks = await db.select().from(decksTable)
+  .where(eq(decksTable.userId, request.body.userId));
+
+// BAD - not checking deck ownership for card operations  
+const cards = await db.select().from(cardsTable)
+  .where(eq(cardsTable.deckId, deckId));
+
+// BAD - exposing all user data
+const allDecks = await db.select().from(decksTable);
+```
+
+✅ **ALWAYS** do this:
+```typescript
+// GOOD - using server-side auth
+const { userId } = await auth();
+const userDecks = await db.select().from(decksTable)
+  .where(eq(decksTable.userId, userId));
+
+// GOOD - verifying ownership chain
+const cards = await db.select().from(cardsTable)
+  .innerJoin(decksTable, eq(cardsTable.deckId, decksTable.id))
+  .where(and(
+    eq(cardsTable.deckId, deckId),
+    eq(decksTable.userId, userId)
+  ));
+```
+
+## Required Imports
+```typescript
+// For server-side auth
+import { auth } from "@clerk/nextjs/server";
+
+// For client-side auth
+import { useUser } from "@clerk/nextjs";
+
+// For database operations with security
+import { eq, and } from "drizzle-orm";
+import { db } from "@/db";
+import { decksTable, cardsTable } from "@/db/schema";
+```
+
+## Security Checklist
+Before implementing any data access:
+- [ ] Am I using `auth()` to get the current user ID?
+- [ ] Am I filtering database queries by `userId`?
+- [ ] For card operations, am I verifying deck ownership?
+- [ ] Am I handling unauthenticated states properly?
+- [ ] Am I never trusting client-provided user IDs?
+
+## Error Handling
+Always provide appropriate error responses:
+- `401 Unauthorized` for missing authentication
+- `403 Forbidden` for insufficient permissions  
+- `404 Not Found` for resources that don't exist or user doesn't own
+
+**Remember: Security is paramount. When in doubt, deny access.**

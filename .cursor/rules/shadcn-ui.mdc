@@ -1,0 +1,55 @@
+---
+alwaysApply: true
+---
+# shadcn/ui Usage Guidelines
+
+This project uses **shadcn/ui** for all UI elements and components.
+
+## Initialization
+
+If shadcn/ui is not initialized in the project, use:
+```bash
+npx shadcn@latest init
+```
+
+## Adding Components
+
+When a specific shadcn/ui component is needed but not installed, use the following command pattern:
+```bash
+npx shadcn@latest add [component-name]
+```
+
+### Common Components Examples:
+- Button: `npx shadcn@latest add button`
+- Input: `npx shadcn@latest add input`
+- Card: `npx shadcn@latest add card`
+- Dialog: `npx shadcn@latest add dialog`
+- Form: `npx shadcn@latest add form`
+- Select: `npx shadcn@latest add select`
+- Textarea: `npx shadcn@latest add textarea`
+- Badge: `npx shadcn@latest add badge`
+- Alert: `npx shadcn@latest add alert`
+
+## Development Guidelines
+
+1. **Always prefer shadcn/ui components** over custom UI components
+2. **Check component availability** before creating custom alternatives
+3. **Install missing components** using the shadcn CLI before implementation
+4. **Follow shadcn/ui patterns** for styling and component composition
+5. **Use the components directory** (typically `components/ui/`) for shadcn components
+
+## Import Pattern
+
+Import shadcn/ui components from the local components directory:
+```typescript
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+```
+
+## Before Creating Any UI
+
+1. Check if the needed component exists in shadcn/ui
+2. If it exists but isn't installed, run the add command
+3. If it doesn't exist, consider if it can be composed from existing shadcn/ui components
+4. Only create custom components as a last resort

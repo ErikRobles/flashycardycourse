@@ -1,0 +1,158 @@
+---
+alwaysApply: true
+description: "Data retrieval, mutations, and validation patterns for server components and actions"
+---
+
+# Data Handling Rules
+
+## Data Retrieval
+- **ALWAYS** use Server Components for data retrieval
+- **NEVER** fetch data in Client Components using useEffect or similar hooks
+- Database queries should be performed directly in Server Components
+- Use async/await syntax for database operations in Server Components
+
+```tsx
+// ✅ CORRECT - Server Component data retrieval
+export default async function DashboardPage() {
+  const flashcards = await db.select().from(flashcardsTable);
+  return <FlashcardList flashcards={flashcards} />;
+}
+
+// ❌ INCORRECT - Client Component data fetching
+'use client';
+export default function DashboardPage() {
+  const [flashcards, setFlashcards] = useState([]);
+  
+  useEffect(() => {
+    fetch('/api/flashcards').then(/* ... */);
+  }, []);
+}
+```
+
+## Data Mutations
+- **ALWAYS** use Server Actions for database updates, deletes, and inserts
+- **NEVER** use API routes for database mutations when Server Actions are available
+- Server Actions must be defined with the `'use server'` directive
+- Server Actions should be placed in separate files or at the top level of Server Components
+
+```tsx
+// ✅ CORRECT - Server Action for data mutation
+'use server';
+
+export async function createFlashcard(data: CreateFlashcardInput) {
+  const validatedData = createFlashcardSchema.parse(data);
+  
+  const result = await db.insert(flashcardsTable).values({
+    question: validatedData.question,
+    answer: validatedData.answer,
+    userId: validatedData.userId
+  });
+  
+  revalidatePath('/dashboard');
+  return result;
+}
+
+// ❌ INCORRECT - Using fetch in Client Component
+'use client';
+export function FlashcardForm() {
+  const handleSubmit = async (data) => {
+    await fetch('/api/flashcards', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    });
+  };
+}
+```
+
+## Data Validation
+- **ALWAYS** use Zod for data validation in Server Actions
+- **ALWAYS** define TypeScript types for data passed to Server Actions
+- **NEVER** use FormData as the direct type for Server Action parameters
+- Validate data immediately at the start of Server Actions using `schema.parse()`
+- Create dedicated Zod schemas for each data operation
+
+```tsx
+// ✅ CORRECT - Zod validation with TypeScript types
+import { z } from 'zod';
+
+const createFlashcardSchema = z.object({
+  question: z.string().min(1, 'Question is required'),
+  answer: z.string().min(1, 'Answer is required'),
+  userId: z.string().uuid(),
+  deckId: z.string().uuid().optional()
+});
+
+type CreateFlashcardInput = z.infer<typeof createFlashcardSchema>;
+
+export async function createFlashcard(data: CreateFlashcardInput) {
+  const validatedData = createFlashcardSchema.parse(data);
+  // ... database operation
+}
+
+// ❌ INCORRECT - No validation or weak typing
+export async function createFlashcard(data: FormData) {
+  const question = data.get('question') as string;
+  const answer = data.get('answer') as string;
+  // No validation, potential runtime errors
+}
+```
+
+## Schema Organization
+- Create dedicated schema files for different data domains
+- Export both the Zod schema and the inferred TypeScript type
+- Use consistent naming: `[operation][Entity]Schema` and `[Operation][Entity]Input`
+
+```tsx
+// schemas/flashcard.ts
+export const createFlashcardSchema = z.object({
+  question: z.string().min(1).max(500),
+  answer: z.string().min(1).max(1000),
+  userId: z.string().uuid(),
+  deckId: z.string().uuid().optional()
+});
+
+export const updateFlashcardSchema = z.object({
+  id: z.string().uuid(),
+  question: z.string().min(1).max(500).optional(),
+  answer: z.string().min(1).max(1000).optional()
+});
+
+export type CreateFlashcardInput = z.infer<typeof createFlashcardSchema>;
+export type UpdateFlashcardInput = z.infer<typeof updateFlashcardSchema>;
+```
+
+## Error Handling
+- Always handle Zod validation errors gracefully
+- Return structured error responses from Server Actions
+- Use type-safe error handling patterns
+
+```tsx
+export async function createFlashcard(data: CreateFlashcardInput) {
+  try {
+    const validatedData = createFlashcardSchema.parse(data);
+    
+    const result = await db.insert(flashcardsTable).values(validatedData);
+    
+    revalidatePath('/dashboard');
+    return { success: true, data: result };
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return { 
+        success: false, 
+        error: 'Validation failed', 
+        details: error.errors 
+      };
+    }
+    
+    return { 
+      success: false, 
+      error: 'Failed to create flashcard' 
+    };
+  }
+}
+```
+
+## File References
+- Database schema: [src/db/schema.ts](mdc:src/db/schema.ts)
+- Database connection: [src/db/index.ts](mdc:src/db/index.ts)
+- Drizzle configuration: [drizzle.config.ts](mdc:drizzle.config.ts)

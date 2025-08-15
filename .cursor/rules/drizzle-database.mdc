@@ -1,0 +1,104 @@
+---
+alwaysApply: true
+description: "Database interactions using Drizzle ORM schema and queries"
+---
+
+# Drizzle Database Rules
+
+## Schema Reference
+All database interactions must use the schema defined in [src/db/schema.ts](mdc:src/db/schema.ts) and the database connection from [src/db/index.ts](mdc:src/db/index.ts).
+
+### Available Tables:
+- `decksTable`: Flashcard decks with userId (Clerk), name, description
+- `cardsTable`: Individual flashcards with deckId reference, front/back content
+
+## Required Patterns
+
+### 1. Database Imports
+```typescript
+import { db } from '@/db';
+import { decksTable, cardsTable } from '@/db/schema';
+import { eq, desc, asc } from 'drizzle-orm';
+```
+
+### 2. Query Patterns
+**Select Operations:**
+```typescript
+// Get all decks for a user
+const userDecks = await db.select().from(decksTable).where(eq(decksTable.userId, userId));
+
+// Get cards for a deck
+const deckCards = await db.select().from(cardsTable).where(eq(cardsTable.deckId, deckId));
+
+// Get single deck with error handling
+const deck = await db.select().from(decksTable).where(eq(decksTable.id, deckId)).limit(1);
+```
+
+**Insert Operations:**
+```typescript
+// Create new deck
+const [newDeck] = await db.insert(decksTable).values({
+  userId,
+  name,
+  description
+}).returning();
+
+// Create new card
+const [newCard] = await db.insert(cardsTable).values({
+  deckId,
+  front,
+  back
+}).returning();
+```
+
+**Update Operations:**
+```typescript
+// Update deck
+await db.update(decksTable)
+  .set({ name, description, updatedAt: new Date() })
+  .where(eq(decksTable.id, deckId));
+
+// Update card
+await db.update(cardsTable)
+  .set({ front, back, updatedAt: new Date() })
+  .where(eq(cardsTable.id, cardId));
+```
+
+**Delete Operations:**
+```typescript
+// Delete deck (cascades to cards)
+await db.delete(decksTable).where(eq(decksTable.id, deckId));
+
+// Delete card
+await db.delete(cardsTable).where(eq(cardsTable.id, cardId));
+```
+
+## Mandatory Requirements
+
+1. **Always use the `db` export** from `@/db/index.ts`
+2. **Always import table schemas** from `@/db/schema.ts`
+3. **Use Drizzle query builders** - never raw SQL
+4. **Include proper TypeScript types** from schema
+5. **Handle cascading deletes** - decks delete cascade to cards
+6. **Update timestamps** when modifying records
+7. **Use `.returning()` for inserts** when you need the created record
+8. **Validate user ownership** - check userId matches for deck operations
+
+## Error Handling
+```typescript
+try {
+  const result = await db.select()...;
+  if (result.length === 0) {
+    throw new Error("Record not found");
+  }
+  return result[0];
+} catch (error) {
+  console.error("Database operation failed:", error);
+  throw error;
+}
+```
+
+## Security Notes
+- Always validate `userId` from Clerk matches deck ownership
+- Use parameterized queries (Drizzle handles this automatically)
+- Never expose raw database errors to client
